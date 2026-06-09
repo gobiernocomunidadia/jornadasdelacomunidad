@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa Análisis Jornadas de la Comunidad</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"></script>
+
+    <style>
+        :root {
+            --azul-inst: #1e3a8a; --azul-inst-hover: #1e40af; --celeste-acento: #3b82f6; 
+            --verde-obras: #059669; --rojo-reclamos: #dc2626; --purpura-vecino: #9333ea;
+            --fondo-claro: #f8fafc; --blanco: #FFFFFF; --text-primary: #334155; --text-secondary: #64748b; --border-color: #e2e8f0;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Montserrat', sans-serif; background-color: var(--fondo-claro); color: var(--text-primary); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+        
+        .header { background: var(--azul-inst); color: var(--blanco); padding: 15px 24px; display: flex; justify-content: space-between; align-items: center; height: 70px; z-index: 1001; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .header h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.5px;}
+        .header p { font-size: 12px; font-weight: 400; opacity: 0.8; }
+        .app-container { display: flex; flex-grow: 1; height: calc(100vh - 70px); position: relative; }
+
+        #sidebar { width: 420px; background-color: var(--blanco); border-right: 1px solid var(--border-color); display: flex; flex-direction: column; height: 100%; z-index: 1000; overflow-y: auto; box-shadow: 2px 0 10px rgba(0,0,0,0.05); }
+        .sidebar-section { padding: 20px; border-bottom: 1px solid var(--border-color); }
+        .sidebar-section-title { font-size: 13px; font-weight: 800; text-transform: uppercase; color: var(--azul-inst); margin-bottom: 15px; display: flex; align-items: center; gap: 8px; }
+
+        .layer-group-card { background: var(--fondo-claro); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+        .group-header { display: flex; align-items: center; font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; cursor: pointer; }
+        .group-header input[type="checkbox"] { margin-right: 8px; transform: scale(1.1); cursor: pointer; }
+        .sub-layers { margin-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+        .sub-layer-item { display: flex; align-items: center; font-size: 11px; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
+        .sub-layer-item input[type="checkbox"] { margin-right: 6px; cursor: pointer; }
+
+        .geofence-form { background: #eff6ff; padding: 15px; border-radius: 8px; border: 1px solid #bfdbfe; margin-bottom: 15px; }
+        .form-label { font-size: 10px; font-weight: 700; color: var(--azul-inst); display: block; margin-bottom: 4px; text-transform: uppercase; }
+        .form-input { width: 100%; border: 1px solid #93c5fd; border-radius: 6px; padding: 10px; font-family: 'Montserrat', sans-serif; font-size: 12px; color: var(--text-primary); outline: none; background-color: var(--blanco); margin-bottom: 12px; }
+
+        .report-view { background-color: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; margin-top: 15px; font-size: 12px; line-height: 1.6; max-height: 400px; overflow-y: auto; }
+        .report-view h1, .report-view h2, .report-view h3 { color: var(--azul-inst); margin-top: 10px; margin-bottom: 5px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px;}
+
+        #map-container { flex-grow: 1; position: relative; height: 100%; }
+        #map { width: 100%; height: 100%; }
+        .leaflet-popup-content-wrapper { border-radius: 8px !important; box-shadow: 0 5px 15px rgba(0,0,0,0.1) !important; }
+        .leaflet-popup-content h3 { color: var(--azul-inst); margin-bottom: 6px; font-size: 14px; font-weight: 700; border-bottom: 1px solid var(--border-color); padding-bottom: 4px; text-transform: uppercase;}
+        
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <header class="header">
+        <div style="display: flex; align-items: center; gap: 15px;">
+            <img src="./Logo.png" alt="Logo Lomas" style="height: 45px;" onerror="this.style.display='none'">
+            <div>
+                <h1>🗺️ Análisis Territorial - Jornadas de la Comunidad</h1>
+                <p>Consola de Inteligencia Espacial y Evaluación de Entornos</p>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <aside id="sidebar">
+            
+            <div class="sidebar-section" style="background-color: #f8fafc; border-bottom: 2px solid var(--azul-inst);">
+                <div class="sidebar-section-title" style="color: var(--azul-inst);">🎯 Filtro Jurisdiccional</div>
+                <select id="cgmFilter" class="form-input" onchange="refreshVisibleLayers()" style="margin-bottom: 0;">
+                    <option value="TODOS">--- Mostrar Todos los CGM ---</option>
+                </select>
+            </div>
+            
+            <div class="sidebar-section">
+                <div class="sidebar-section-title">🗺️ Capas de Análisis Espacial</div>
+                <div id="dynamic-layers-container"></div>
+            </div>
+
+            <div class="sidebar-section" id="analysis-section" style="display: none;">
+                <div class="sidebar-section-title">📍 Análisis de Proximidad (100m)</div>
+                <div class="geofence-form">
+                    <label class="form-label">Institución Seleccionada</label>
+                    <input type="text" id="inst-nombre" class="form-input" readonly>
+                    <label class="form-label">Tipo de Institución</label>
+                    <input type="text" id="inst-tipo" class="form-input" readonly>
+                </div>
+                
+                <div id="report-container" class="report-view"></div>
+            </div>
+            
+            <div id="help-message" style="padding: 30px 20px; text-align: center; color: var(--text-secondary); font-size: 12px; line-height: 1.5;">
+                <span style="font-size: 30px; display: block; margin-bottom: 10px;">👆</span>
+                Selecciona un punto en el mapa para generar un búfer de 100m a la redonda y ejecutar el análisis de inteligencia artificial.
+            </div>
+        </aside>
+
+        <div id="map-container"><div id="map"></div></div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // CONFIGURACIÓN DE API (INVISIBLE EN LA UI)
+        // =========================================================================
+        const GEMINI_API_KEY = "AIzaSyD933GDmFb0HOzEcrXZy1pziYVBwbIgoSI"; // <-- REEMPLAZA CON TU CLAVE REAL DE GEMINI
+
+        let map;
+        let bufferLayer = null;
+        const rawGeoJsonData = {}; 
+        const activeLayers = {};   
+
+        // Todas tus capas originales restauradas apuntando al directorio raíz (./)
+        const layersConfig = {
+            comunidad: { 
+                id: "group-comunidad", 
+                title: "🤝 Intervenciones Comunitarias", 
+                color: "#dc2626", // Rojo para destacarlo
+                files: [
+                    { id: "jornadas", url: "./jornadas.geojson", name: "Jornadas de la Comunidad" }
+                ] 
+            },
+            limites: { 
+                id: "group-limites", 
+                title: "📌 Límites Territoriales", 
+                color: "#1e3a8a", 
+                files: [
+                    { id: "CGM", url: "./CGM.geojson", name: "Límites CGM" }, 
+                    { id: "municipios_Lomas", url: "./municipios_Lomas de Zamora.geojson", name: "Límites Municipales" }
+                ] 
+            },
+            obras: { 
+                id: "group-obras", 
+                title: "🚧 Obras e Infraestructura", 
+                color: "#059669", 
+                files: [
+                    { id: "Bacheo_2024", url: "./Bacheo 2024.geojson", name: "Bacheo 2024" }, 
+                    { id: "Bacheo_2025", url: "./Bacheo 2025.geojson", name: "Bacheo 2025" }, 
+                    { id: "Bacheo_2026", url: "./Bacheo 2026.geojson", name: "Bacheo 2026" }, 
+                    { id: "Bacheo_Concreto", url: "./Bacheo en Concreto.geojson", name: "Bacheo en Concreto" }, 
+                    { id: "Bacheo_Frio", url: "./Bacheo en Frio.geojson", name: "Bacheo en Frío" }, 
+                    { id: "Pavimentacion", url: "./Pavimentacion en Concreto.geojson", name: "Pavimentación en Concreto" }, 
+                    { id: "cortedepasto", url: "./cortedepasto.geojson", name: "Corte de Pasto" }
+                ] 
+            },
+            social: { 
+                id: "group-social", 
+                title: "🏘️ Tejido Social y Salud", 
+                color: "#ea580c", 
+                files: [
+                    { id: "barrios_Lomas", url: "./barrios_Lomas de Zamora.geojson", name: "Barrios Populares (RENABAP)" }, 
+                    { id: "Centro_Jubilados", url: "./Centro de Jubilados.geojson", name: "Centros de Jubilados" }, 
+                    { id: "Centros_Culturales", url: "./Centros Culturales.geojson", name: "Centros Culturales" }, 
+                    { id: "Centros_Salud", url: "./Centros de Atencion Sanitaria.geojson", name: "Centros de Salud" }, 
+                    { id: "Club_Madres", url: "./Club de Madres.geojson", name: "Club de Madres" }, 
+                    { id: "Clubes_Deportivos", url: "./Clubes Deportivos.geojson", name: "Clubes Deportivos" }, 
+                    { id: "Comedores", url: "./Comedores.geojson", name: "Comedores" }, 
+                    { id: "Fundaciones", url: "./Fundaciones.geojson", name: "Fundaciones" }, 
+                    { id: "Iglesias", url: "./Iglesias.geojson", name: "Iglesias" }, 
+                    { id: "Sociedades_Fomento", url: "./Sociedades de Fomento.geojson", name: "Sociedades de Fomento" }, 
+                    { id: "Teatros", url: "./Teatros.geojson", name: "Teatros" }, 
+                    { id: "Asoc_Civiles", url: "./Asociaciones Civiles.geojson", name: "Asoc. Civiles" }, 
+                    { id: "Asoc_Mutuales", url: "./Asociaciones Mutuales.geojson", name: "Asoc. Mutuales" }
+                ] 
+            },
+            seguridad: { 
+                id: "group-seguridad", 
+                title: "🛡️ Nodos de Seguridad", 
+                color: "#2563eb", 
+                files: [
+                    { id: "Camaras", url: "./Camaras.geojson", name: "Cámaras" }, 
+                    { id: "Alarmas", url: "./Alarmas.geojson", name: "Alarmas" }, 
+                    { id: "LPR", url: "./LPR.geojson", name: "LPR (Lectoras)" }, 
+                    { id: "Modulos_Policiales", url: "./Modulos Policiales.geojson", name: "Módulos Policiales" }, 
+                    { id: "Paradas_Seguras", url: "./Paradas Seguras.geojson", name: "Paradas Seguras" }
+                ] 
+            },
+            base: { 
+                id: "group-base", 
+                title: "🌍 Entorno Espacial", 
+                color: "#64748b", 
+                files: [
+                    { id: "hidricas", url: "./hidricas.json", name: "Cuencas Hídricas" }, 
+                    { id: "Parques_Municipales", url: "./Parques Municipales.geojson", name: "Parques Municipales" }, 
+                    { id: "Plazas", url: "./Plazas.geojson", name: "Plazas" }, 
+                    { id: "Potreros", url: "./Potreros de la Comunidad.geojson", name: "Potreros" }
+                ] 
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            initMap();
+            buildLayerMenu();
+            await fetchAllGeoJsonFiles();
+            poblarFiltroCGM();
+            refreshVisibleLayers();
+        });
+
+        function initMap() {
+            map = L.map('map', { center: [-34.761, -58.405], zoom: 13, preferCanvas: true });
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(map);
+        }
+
+        function buildLayerMenu() {
+            const container = document.getElementById('dynamic-layers-container');
+            container.innerHTML = '';
+            for (const [groupKey, groupData] of Object.entries(layersConfig)) {
+                // Por defecto dejamos destildados para que no se sature el mapa de inicio, salvo Comunidad.
+                const isChecked = groupKey === 'comunidad' ? 'checked' : '';
+                
+                let groupHtml = `<div class="layer-group-card"><label class="group-header"><input type="checkbox" id="${groupData.id}" ${isChecked} onchange="toggleGroup('${groupKey}')"> ${groupData.title}</label><div class="sub-layers">`;
+                groupData.files.forEach(file => {
+                    const safeId = "cb-" + file.id.replace(/[^a-zA-Z0-9]/g, "-");
+                    groupHtml += `<label class="sub-layer-item"><input type="checkbox" id="${safeId}" ${isChecked} onchange="toggleSingleLayer('${file.id}')"> ${file.name}</label>`;
+                });
+                groupHtml += `</div></div>`;
+                container.insertAdjacentHTML('beforeend', groupHtml);
+            }
+        }
+
+        async function fetchAllGeoJsonFiles() {
+            for (const groupKey in layersConfig) {
+                for (const file of layersConfig[groupKey].files) {
+                    try {
+                        const response = await fetch(file.url);
+                        if (response.ok) {
+                            rawGeoJsonData[file.id] = await response.json();
+                        } else {
+                            console.warn(`Archivo no encontrado (se ignorará en el mapa): ${file.url}`);
+                        }
+                    } catch (error) {
+                        console.warn(`Error al intentar cargar: ${file.url}`);
+                    }
+                }
+            }
+        }
+
+        function poblarFiltroCGM() {
+            const cgmSelect = document.getElementById('cgmFilter');
+            const cgmsUnicos = new Set();
+
+            if (rawGeoJsonData['jornadas']) {
+                rawGeoJsonData['jornadas'].features.forEach(f => {
+                    if (f.properties && f.properties.CGM) {
+                        cgmsUnicos.add(f.properties.CGM.trim());
+                    }
+                });
+            }
+
+            Array.from(cgmsUnicos).sort().forEach(cgm => {
+                const opt = document.createElement('option');
+                opt.value = cgm;
+                opt.textContent = cgm;
+                cgmSelect.appendChild(opt);
+            });
+        }
+
+        function getGroupInfo(fileId) {
+            for (const [key, group] of Object.entries(layersConfig)) {
+                const fileDef = group.files.find(f => f.id === fileId);
+                if (fileDef) return { color: group.color, name: fileDef.name, isLimit: key === 'limites' };
+            }
+            return { color: '#1e3a8a', name: 'Datos', isLimit: false };
+        }
+
+        function renderGeoJsonLayer(fileId) {
+            const info = getGroupInfo(fileId);
+            const data = rawGeoJsonData[fileId];
+            if (!data) return null;
+
+            const filtroCGM = document.getElementById('cgmFilter').value;
+            
+            // Aplicar Filtro CGM (Si la propiedad no existe en capas base como hídricas, las mostrará igual)
+            const featuresFiltradas = data.features.filter(f => {
+                if (filtroCGM === "TODOS") return true;
+                if (!f.properties || !f.properties.CGM) return true; // Si no tiene CGM, lo dibuja siempre
+                return f.properties.CGM === filtroCGM;
+            });
+
+            const filteredGeoJson = { type: "FeatureCollection", features: featuresFiltradas };
+
+            return L.geoJSON(filteredGeoJson, {
+                style: function() { 
+                    if(info.isLimit) return { color: info.color, weight: 3, fill: false, dashArray: '6, 6' };
+                    return { color: info.color, weight: 2, fillOpacity: 0.3 }; 
+                },
+                pointToLayer: function(feature, latlng) { 
+                    return L.circleMarker(latlng, { 
+                        radius: 5, 
+                        fillColor: info.color, 
+                        color: '#fff', 
+                        weight: 1, 
+                        opacity: 1, 
+                        fillOpacity: 0.8 
+                    }); 
+                },
+                onEachFeature: function(feature, layer) {
+                    const nombre = feature.properties.INSTITUCIÓN || feature.properties.Name || feature.properties.NOMBRE || 'Punto';
+                    layer.bindTooltip(`<b>${info.name}</b><br>${nombre}`);
+                    
+                    // Solo activamos el análisis de 100m en geometrías de punto
+                    if (feature.geometry && feature.geometry.type === 'Point') {
+                        layer.on('click', function(e) {
+                            ejecutarAnalisisBuffer(feature, e.latlng, info.name);
+                        });
+                    }
+                }
+            });
+        }
+
+        function toggleSingleLayer(fileId) {
+            const safeId = "cb-" + fileId.replace(/[^a-zA-Z0-9]/g, "-");
+            const isChecked = document.getElementById(safeId).checked;
+            
+            if (activeLayers[fileId]) { 
+                map.removeLayer(activeLayers[fileId]); 
+                delete activeLayers[fileId]; 
+            }
+            if (isChecked) {
+                const newLayer = renderGeoJsonLayer(fileId);
+                if (newLayer) { 
+                    activeLayers[fileId] = newLayer; 
+                    map.addLayer(newLayer); 
+                }
+            }
+        }
+
+        function toggleGroup(groupKey) {
+            const groupData = layersConfig[groupKey];
+            const isGroupChecked = document.getElementById(groupData.id).checked;
+            groupData.files.forEach(file => {
+                const cb = document.getElementById("cb-" + file.id.replace(/[^a-zA-Z0-9]/g, "-"));
+                if (cb) { cb.checked = isGroupChecked; toggleSingleLayer(file.id); }
+            });
+        }
+
+        function refreshVisibleLayers() {
+            if (bufferLayer) map.removeLayer(bufferLayer);
+            document.getElementById('analysis-section').style.display = 'none';
+            document.getElementById('help-message').style.display = 'block';
+
+            for (const [groupKey, groupData] of Object.entries(layersConfig)) {
+                groupData.files.forEach(file => {
+                    const safeId = "cb-" + file.id.replace(/[^a-zA-Z0-9]/g, "-");
+                    if (document.getElementById(safeId) && document.getElementById(safeId).checked) {
+                        toggleSingleLayer(file.id);
+                    }
+                });
+            }
+        }
+
+        async function ejecutarAnalisisBuffer(featureTarget, latlng, capaOrigen) {
+            const props = featureTarget.properties;
+            const nombreInstitucion = props.INSTITUCIÓN || props.Name || props.NOMBRE || 'Punto Seleccionado';
+            
+            document.getElementById('help-message').style.display = 'none';
+            document.getElementById('analysis-section').style.display = 'block';
+            document.getElementById('inst-nombre').value = nombreInstitucion;
+            document.getElementById('inst-tipo').value = capaOrigen;
+            
+            const reportContainer = document.getElementById('report-container');
+            reportContainer.innerHTML = `<div style='text-align:center; padding: 20px; color: var(--azul-inst);'><span style='font-size: 28px;'>🧠</span><br><b>Evaluando radio de 100m con IA...</b></div>`;
+
+            if (bufferLayer) map.removeLayer(bufferLayer);
+            
+            const puntoOrigen = turf.point([latlng.lng, latlng.lat]);
+            const bufferGeoJSON = turf.buffer(puntoOrigen, 100, { units: 'meters' });
+
+            bufferLayer = L.geoJSON(bufferGeoJSON, {
+                style: {
+                    color: '#1e3a8a',       
+                    dashArray: '6, 6',      
+                    weight: 2,
+                    fillColor: '#3b82f6',   
+                    fillOpacity: 0.15        
+                }
+            }).addTo(map);
+
+            let puntosDentroDelRadio = [];
+
+            // Revisamos en TODAS las capas que estén cargadas en crudo
+            for (const fileId in rawGeoJsonData) {
+                const infoCapa = getGroupInfo(fileId);
+                const data = rawGeoJsonData[fileId];
+                
+                data.features.forEach(feat => {
+                    if (feat.geometry && feat.geometry.type === 'Point') {
+                        const ptDeMuestra = turf.point(feat.geometry.coordinates);
+                        if (turf.booleanPointInPolygon(ptDeMuestra, bufferGeoJSON)) {
+                            puntosDentroDelRadio.push({
+                                Capa: infoCapa.name,
+                                Nombre: feat.properties.INSTITUCIÓN || feat.properties.Name || feat.properties.NOMBRE || 'S/N',
+                                Tipo: feat.properties.Tipo_de_institución || feat.properties['Tipo de institución'] || 'N/D',
+                                Jornada: feat.properties.JORNADA || 'N/A',
+                                Fecha: feat.properties['Fecha de jornada'] || feat.properties.Fecha || 'N/A',
+                                Estado: feat.properties.Estado || 'N/A'
+                            });
+                        }
+                    }
+                });
+            }
+
+            if (!GEMINI_API_KEY || GEMINI_API_KEY === "TU_API_KEY_AQUI") {
+                reportContainer.innerHTML = `<span style="color: var(--rojo-reclamos); font-weight: bold;">⚠️ Configura tu API Key en el código fuente (variable GEMINI_API_KEY) para habilitar la IA.</span>`;
+                return;
+            }
+
+            const promptTexto = `
+                Actúa como analista de gestión territorial comunitaria.
+                Punto central analizado: "${nombreInstitucion}" (Capa: ${capaOrigen}).
+                Dentro de un radio exacto de 100 metros, hemos detectado estos puntos espaciales:
+                
+                ${JSON.stringify(puntosDentroDelRadio, null, 2)}
+                
+                Realiza ESTRICTAMENTE los siguientes dos análisis requeridos:
+                1) ANÁLISIS DE JORNADAS: ¿Se realizó alguna jornada (comunitaria, ambiental o institucional) en algún momento en este radio de 100m? Si la capa de la jornada dice 'N/A' es porque pertenece a otra infraestructura. Detalla el estado y fechas de las jornadas encontradas si las hay. Sé claro y directo.
+                2) INVENTARIO DE INSTITUCIONES E INFRAESTRUCTURA: Enumera y clasifica ordenadamente todos los puntos que detectaste en este radio, agrupados por su "Capa".
+                
+                Usa formato Markdown. Mantén el tono ejecutivo.
+            `;
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+
+            try {
+                const respuesta = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: promptTexto }] }]
+                    })
+                });
+
+                if (!respuesta.ok) throw new Error("Fallo en la respuesta de la API Gemini");
+                
+                const resultadoJson = await respuesta.json();
+                const textoIA = resultadoJson.candidates[0].content.parts[0].text;
+
+                reportContainer.innerHTML = marked.parse(textoIA);
+
+            } catch (error) {
+                reportContainer.innerHTML = `<span style="color: var(--rojo-reclamos);">Error al procesar con IA: ${error.message}</span>`;
+            }
+        }
+    </script>
+</body>
+</html>
