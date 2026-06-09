@@ -12,7 +12,6 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"></script>
 
     <style>
@@ -46,12 +45,11 @@
         .form-input { width: 100%; border: 1px solid #93c5fd; border-radius: 6px; padding: 10px; font-family: 'Montserrat', sans-serif; font-size: 12px; color: var(--text-primary); outline: none; background-color: var(--blanco); margin-bottom: 12px; }
 
         .report-view { background-color: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; margin-top: 15px; font-size: 12px; line-height: 1.6; max-height: 400px; overflow-y: auto; }
-        .report-view h1, .report-view h2, .report-view h3 { color: var(--azul-inst); margin-top: 10px; margin-bottom: 5px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px;}
+        .report-view h1, .report-view h2, .report-view h3 { color: var(--azul-inst); font-size: 13px; font-weight: 800; margin-top: 12px; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; text-transform: uppercase;}
 
         #map-container { flex-grow: 1; position: relative; height: 100%; }
         #map { width: 100%; height: 100%; }
         .leaflet-popup-content-wrapper { border-radius: 8px !important; box-shadow: 0 5px 15px rgba(0,0,0,0.1) !important; }
-        .leaflet-popup-content h3 { color: var(--azul-inst); margin-bottom: 6px; font-size: 14px; font-weight: 700; border-bottom: 1px solid var(--border-color); padding-bottom: 4px; text-transform: uppercase;}
         
         /* ESTILOS PARA LOS ICONOS SVG PERSONALIZADOS */
         .custom-icon-pin {
@@ -60,7 +58,7 @@
             align-items: center;
             border-radius: 50%;
             border: 2px solid #ffffff;
-            box-shadow: 0 3px 6px rgba(0,0,0,0.4);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.3);
             transition: transform 0.2s;
         }
         .custom-icon-pin:hover {
@@ -107,9 +105,9 @@
             <div class="sidebar-section" id="analysis-section" style="display: none;">
                 <div class="sidebar-section-title">📍 Análisis de Proximidad (100m)</div>
                 <div class="geofence-form">
-                    <label class="form-label">Institución Seleccionada</label>
+                    <label class="form-label">Punto Analizado</label>
                     <input type="text" id="inst-nombre" class="form-input" readonly>
-                    <label class="form-label">Tipo de Institución</label>
+                    <label class="form-label">Capa de Origen</label>
                     <input type="text" id="inst-tipo" class="form-input" readonly>
                 </div>
                 
@@ -118,7 +116,7 @@
             
             <div id="help-message" style="padding: 30px 20px; text-align: center; color: var(--text-secondary); font-size: 12px; line-height: 1.5;">
                 <span style="font-size: 30px; display: block; margin-bottom: 10px;">👆</span>
-                Selecciona un punto en el mapa para generar un búfer de 100m a la redonda y ejecutar el análisis de inteligencia artificial.
+                Selecciona cualquier punto en el mapa para trazar un búfer de 100m a la redonda y auditar los elementos del entorno local.
             </div>
         </aside>
 
@@ -126,17 +124,12 @@
     </div>
 
     <script>
-        // =========================================================================
-        // CONFIGURACIÓN DE API (INVISIBLE EN LA UI)
-        // =========================================================================
-        const GEMINI_API_KEY = "AIzaSyD933GDmFb0HOzEcrXZy1pziYVBwbIgoSI"; // <-- REEMPLAZA CON TU CLAVE REAL DE GEMINI
-
         let map;
         let bufferLayer = null;
         const rawGeoJsonData = {}; 
         const activeLayers = {};   
 
-        // Capas y sus colores. "comunidad" está en azul institucional según lo solicitado.
+        // Catálogo de capas base del repositorio (rutas relativas para GitHub Pages)
         const layersConfig = {
             comunidad: { 
                 id: "group-comunidad", 
@@ -286,18 +279,18 @@
             return { groupKey: 'default', color: '#1e3a8a', name: 'Datos', isLimit: false };
         }
 
-        // FUNCIÓN DE GENERACIÓN DE ICONOS SVG DEPENDIENDO DEL GRUPO
+        // Estructura SVG de los pines de mapa personalizados
         function getSvgIcon(groupKey) {
             switch(groupKey) {
-                case 'comunidad': // SVG de personas/unidad
+                case 'comunidad': // Unidad comunitaria (puntos con fondo azul y svg blanco)
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`;
-                case 'obras': // SVG de herramienta (martillo/llave)
+                case 'obras': // Herramientas
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>`;
-                case 'social': // SVG de casa / tejido social
+                case 'social': // Tejido Social / Edificaciones
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>`;
-                case 'seguridad': // SVG de escudo
+                case 'seguridad': // Seguridad ciudadana (Escudo)
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
-                case 'base': // SVG de árbol/parque
+                case 'base': // Entornos Verdes / Plazas
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>`;
                 default:
                     return `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle></svg>`;
@@ -321,19 +314,16 @@
 
             return L.geoJSON(filteredGeoJson, {
                 style: function() { 
-                    // Límites territoriales (polígonos/líneas)
                     if(info.isLimit) return { color: info.color, weight: 3, fill: false, dashArray: '6, 6' };
                     return { color: info.color, weight: 2, fillOpacity: 0.3 }; 
                 },
                 pointToLayer: function(feature, latlng) { 
-                    // La jornada es un poco más grande (32px) que el resto (26px) para resaltarla.
                     const size = info.groupKey === 'comunidad' ? 32 : 26; 
-                    
                     const iconHtml = `<div class="custom-icon-pin" style="background-color: ${info.color}; width: ${size}px; height: ${size}px;">${getSvgIcon(info.groupKey)}</div>`;
                     
                     const customIcon = L.divIcon({
                         html: iconHtml,
-                        className: '', // Limpiamos la clase nativa de Leaflet
+                        className: '', 
                         iconSize: [size, size],
                         iconAnchor: [size/2, size/2]
                     });
@@ -394,18 +384,23 @@
             }
         }
 
+        // =========================================================================
+        // PROCESAMIENTO ESPACIAL E INFORME LOCAL (SIN IA EXTERNA)
+        // =========================================================================
         async function ejecutarAnalisisBuffer(featureTarget, latlng, capaOrigen) {
             const props = featureTarget.properties;
             const nombreInstitucion = props.INSTITUCIÓN || props.Name || props.NOMBRE || 'Punto Seleccionado';
             
+            // Actualizar UI del panel lateral
             document.getElementById('help-message').style.display = 'none';
             document.getElementById('analysis-section').style.display = 'block';
             document.getElementById('inst-nombre').value = nombreInstitucion;
             document.getElementById('inst-tipo').value = capaOrigen;
             
             const reportContainer = document.getElementById('report-container');
-            reportContainer.innerHTML = `<div style='text-align:center; padding: 20px; color: var(--azul-inst);'><span style='font-size: 28px;'>🧠</span><br><b>Evaluando radio de 100m con IA...</b></div>`;
+            reportContainer.innerHTML = `<div style='text-align:center; padding: 20px; color: var(--azul-inst);'><span style='font-size: 28px;'>⚙️</span><br><b>Procesando intersección espacial...</b></div>`;
 
+            // Trazar el Buffer de 100 metros con Turf.js
             if (bufferLayer) map.removeLayer(bufferLayer);
             
             const puntoOrigen = turf.point([latlng.lng, latlng.lat]);
@@ -421,6 +416,7 @@
                 }
             }).addTo(map);
 
+            // Analizar la presencia de puntos dentro de la geocerca circular
             let puntosDentroDelRadio = [];
 
             for (const fileId in rawGeoJsonData) {
@@ -435,55 +431,69 @@
                                 Capa: infoCapa.name,
                                 Nombre: feat.properties.INSTITUCIÓN || feat.properties.Name || feat.properties.NOMBRE || 'S/N',
                                 Tipo: feat.properties.Tipo_de_institución || feat.properties['Tipo de institución'] || 'N/D',
-                                Jornada: feat.properties.JORNADA || 'N/A',
-                                Fecha: feat.properties['Fecha de jornada'] || feat.properties.Fecha || 'N/A',
-                                Estado: feat.properties.Estado || 'N/A'
+                                Jornada: feat.properties.JORNADA || null,
+                                Fecha: feat.properties['Fecha de jornada'] || feat.properties.Fecha || 'Sin fecha',
+                                Estado: feat.properties.Estado || 'N/D'
                             });
                         }
                     }
                 });
             }
 
-            if (!GEMINI_API_KEY || GEMINI_API_KEY === "TU_API_KEY_AQUI") {
-                reportContainer.innerHTML = `<span style="color: var(--rojo-reclamos); font-weight: bold;">⚠️ Configura tu API Key en el código fuente (variable GEMINI_API_KEY) para habilitar la IA.</span>`;
-                return;
-            }
-
-            const promptTexto = `
-                Actúa como analista de gestión territorial comunitaria.
-                Punto central analizado: "${nombreInstitucion}" (Capa: ${capaOrigen}).
-                Dentro de un radio exacto de 100 metros, hemos detectado estos puntos espaciales:
+            // Construir el reporte estructurado de forma local en milisegundos
+            setTimeout(() => {
                 
-                ${JSON.stringify(puntosDentroDelRadio, null, 2)}
+                // --- Sección 1: Auditoría de Jornadas de la Comunidad ---
+                const jornadasEncontradas = puntosDentroDelRadio.filter(p => p.Capa === "Jornadas de la Comunidad");
+                let htmlReporte = `<h3>1) Análisis de Jornadas</h3>`;
                 
-                Realiza ESTRICTAMENTE los siguientes dos análisis requeridos:
-                1) ANÁLISIS DE JORNADAS: ¿Se realizó alguna jornada (comunitaria, ambiental o institucional) en algún momento en este radio de 100m? Si la capa de la jornada dice 'N/A' es porque pertenece a otra infraestructura. Detalla el estado y fechas de las jornadas encontradas si las hay. Sé claro y directo.
-                2) INVENTARIO DE INSTITUCIONES E INFRAESTRUCTURA: Enumera y clasifica ordenadamente todos los puntos que detectaste en este radio, agrupados por su "Capa".
+                if (jornadasEncontradas.length > 0) {
+                    htmlReporte += `<div style="background: #ecfdf5; border-left: 4px solid var(--verde-obras); padding: 10px; margin-bottom: 15px;">
+                                        <span style="color: var(--verde-obras); font-weight: bold; font-size: 11px; text-transform: uppercase;">✅ Intervenciones encontradas:</span>
+                                        <ul style="margin-top: 8px; padding-left: 15px; margin-bottom: 0; font-size: 11px; color: var(--text-primary); list-style-type: square;">`;
+                    jornadasEncontradas.forEach(j => {
+                        htmlReporte += `<li style="margin-bottom: 8px;">
+                                            <b>${j.Nombre}</b> <span style="color: var(--text-secondary);">(${j.Tipo})</span><br>
+                                            <span style="color: var(--text-secondary);">📅 ${j.Fecha} | <b>Estado:</b> ${j.Estado}</span><br>
+                                            <p style="margin-top: 3px; font-style: italic; color: #475569;">"${j.Jornada || 'No se detallan tareas específicas.'}"</p>
+                                        </li>`;
+                    });
+                    htmlReporte += `</ul></div>`;
+                } else {
+                    htmlReporte += `<div style="background: #fef2f2; border-left: 4px solid var(--rojo-reclamos); padding: 10px; margin-bottom: 15px;">
+                                        <span style="color: var(--rojo-reclamos); font-weight: bold; font-size: 11px; text-transform: uppercase;">❌ Sin intervenciones registradas</span><br>
+                                        <p style="font-size: 11px; color: var(--text-secondary); margin-top: 3px; margin-bottom: 0;">No se registran Jornadas de la Comunidad previas en un radio de 100 metros alrededor de este punto.</p>
+                                    </div>`;
+                }
+
+                // --- Sección 2: Inventario de Infraestructura Circundante ---
+                htmlReporte += `<h3>2) Inventario de Infraestructura</h3>`;
                 
-                Usa formato Markdown. Mantén el tono ejecutivo.
-            `;
-
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
-
-            try {
-                const respuesta = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: promptTexto }] }]
-                    })
+                const puntosAgrupados = {};
+                puntosDentroDelRadio.forEach(p => {
+                    if (!puntosAgrupados[p.Capa]) puntosAgrupados[p.Capa] = [];
+                    puntosAgrupados[p.Capa].push(p);
                 });
 
-                if (!respuesta.ok) throw new Error("Fallo en la respuesta de la API Gemini");
-                
-                const resultadoJson = await respuesta.json();
-                const textoIA = resultadoJson.candidates[0].content.parts[0].text;
+                if (Object.keys(puntosAgrupados).length === 0) {
+                    htmlReporte += `<p style="font-size: 11px; color: var(--text-secondary);">No se localizan otras capas de interés en este cuadrante.</p>`;
+                } else {
+                    for (const [nombreCapa, listaPuntos] of Object.entries(puntosAgrupados)) {
+                        htmlReporte += `<div style="margin-bottom: 12px;">
+                                            <div style="font-weight: 700; color: var(--text-primary); font-size: 11px; border-bottom: 1px dashed var(--border-color); padding-bottom: 2px; margin-bottom: 4px; text-transform: uppercase; color: var(--azul-inst);">
+                                                📍 ${nombreCapa} (${listaPuntos.length})
+                                            </div>
+                                            <ul style="margin: 0; padding-left: 15px; font-size: 11px; color: var(--text-secondary); list-style-type: circle;">`;
+                        listaPuntos.forEach(p => {
+                            htmlReporte += `<li style="margin-bottom: 2px;"><b>${p.Nombre}</b> ${p.Tipo !== 'N/D' ? `<span style="font-size:10px;">(${p.Tipo})</span>` : ''}</li>`;
+                        });
+                        htmlReporte += `</ul></div>`;
+                    }
+                }
 
-                reportContainer.innerHTML = marked.parse(textoIA);
+                reportContainer.innerHTML = htmlReporte;
 
-            } catch (error) {
-                reportContainer.innerHTML = `<span style="color: var(--rojo-reclamos);">Error al procesar con IA: ${error.message}</span>`;
-            }
+            }, 250); 
         }
     </script>
 </body>
